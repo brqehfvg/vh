@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spike Dodger Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: linear-gradient(to bottom, #87ceeb 0%, #e0f6ff 100%);
+            border: 3px solid #333;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        #player {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background: #FF6B6B;
+            border-radius: 5px;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            transition: background 0.1s;
+        }
+
+        .spike {
+            position: absolute;
+            width: 40px;
+            height: 60px;
+            background: #2C3E50;
+            clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            z-index: 100;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 200;
+            display: none;
+            min-width: 300px;
+        }
+
+        #gameOver h1 {
+            font-size: 36px;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 20px;
+            margin: 10px 0;
+        }
+
+        #restartBtn {
+            margin-top: 20px;
+            padding: 10px 30px;
+            font-size: 18px;
+            background: #FF6B6B;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        #restartBtn:hover {
+            background: #ff5252;
+        }
+
+        #instructions {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 14px;
+            color: #333;
+            text-align: right;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="score">Score: 0</div>
+        <div id="instructions">
+            <p><strong>CONTROLS:</strong></p>
+            <p>← → Arrow Keys or A/D to Move</p>
+            <p>SPACE or ↑ to Jump</p>
+        </div>
+        <div id="player"></div>
+        <div id="gameOver">
+            <h1>GAME OVER!</h1>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <button id="restartBtn">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const gameContainer = document.getElementById('gameContainer');
+        const player = document.getElementById('player');
+        const scoreDisplay = document.getElementById('score');
+        const gameOverScreen = document.getElementById('gameOver');
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // Game variables
+        let playerX = 400;
+        let playerY = 550;
+        let playerVelocityY = 0;
+        let playerWidth = 40;
+        let playerHeight = 40;
+        let isJumping = false;
+        let score = 0;
+        let gameRunning = true;
+
+        // Physics
+        const gravity = 0.6;
+        const jumpPower = 12;
+        const moveSpeed = 5;
+        const groundLevel = 550;
+
+        // Controls
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (e.key === ' ' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!isJumping) {
+                    playerVelocityY = -jumpPower;
+                    isJumping = true;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Spike class
+        class Spike {
+            constructor() {
+                this.width = 40;
+                this.height = 60;
+                this.x = 800;
+                this.y = Math.random() * (400 - this.height);
+                this.speed = 5 + (score / 100);
+                this.element = document.createElement('div');
+                this.element.className = 'spike';
+                this.element.style.left = this.x + 'px';
+                this.element.style.top = this.y + 'px';
+                gameContainer.appendChild(this.element);
+            }
+
+            update() {
+                this.x -= this.speed;
+                this.element.style.left = this.x + 'px';
+            }
+
+            isOffScreen() {
+                return this.x + this.width < 0;
+            }
+
+            checkCollision(px, py, pw, ph) {
+                return !(px + pw < this.x || 
+                         px > this.x + this.width || 
+                         py + ph < this.y || 
+                         py > this.y + this.height);
+            }
+
+            remove() {
+                this.element.remove();
+            }
+        }
+
+        let spikes = [];
+        let spikeSpawnTimer = 0;
+        const spikeSpawnRate = 120;
+
+        // Game loop
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // Player movement
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                playerX -= moveSpeed;
+            }
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                playerX += moveSpeed;
+            }
+
+            // Keep player in bounds
+            playerX = Math.max(0, Math.min(playerX, gameContainer.clientWidth - playerWidth));
+
+            // Gravity and jumping
+            playerVelocityY += gravity;
+            playerY += playerVelocityY;
+
+            // Ground collision
+            if (playerY >= groundLevel) {
+                playerY = groundLevel;
+                playerVelocityY = 0;
+                isJumping = false;
+            }
+
+            // Update player position
+            player.style.left = playerX + 'px';
+            player.style.bottom = (600 - playerY - playerHeight) + 'px';
+
+            // Spawn spikes
+            spikeSpawnTimer++;
+            if (spikeSpawnTimer >= spikeSpawnRate) {
+                spikes.push(new Spike());
+                spikeSpawnTimer = 0;
+                // Increase difficulty
+                spikeSpawnRate = Math.max(60, 120 - score / 50);
+            }
+
+            // Update spikes
+            for (let i = spikes.length - 1; i >= 0; i--) {
+                spikes[i].update();
+
+                // Check collision
+                if (spikes[i].checkCollision(playerX, playerY, playerWidth, playerHeight)) {
+                    endGame();
+                    return;
+                }
+
+                // Remove off-screen spikes
+                if (spikes[i].isOffScreen()) {
+                    spikes[i].remove();
+                    spikes.splice(i, 1);
+                    score++;
+                    scoreDisplay.textContent = 'Score: ' + score;
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame() {
+            gameRunning = false;
+            gameOverScreen.style.display = 'block';
+            finalScoreDisplay.textContent = score;
+        }
+
+        function restartGame() {
+            // Reset variables
+            playerX = 400;
+            playerY = 550;
+            playerVelocityY = 0;
+            isJumping = false;
+            score = 0;
+            gameRunning = true;
+            spikeSpawnTimer = 0;
+
+            // Remove all spikes
+            spikes.forEach(spike => spike.remove());
+            spikes = [];
+
+            // Reset display
+            scoreDisplay.textContent = 'Score: 0';
+            gameOverScreen.style.display = 'none';
+
+            // Start game loop
+            gameLoop();
+        }
+
+        restartBtn.addEventListener('click', restartGame);
+
+        // Start the game
+        gameLoop();
+    </script>
+</body>
+</html>
